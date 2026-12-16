@@ -522,6 +522,7 @@ int main(int argc, char **argv)
 						SocketMatch = *++argv;
 						argc--;
 					}
+					ap = NULL;
 					break;
 				case 'L':
 					if (!strcmp(ap + 1, "ogfile")) {
