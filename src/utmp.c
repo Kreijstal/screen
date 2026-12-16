@@ -334,7 +334,7 @@ int RemoveUtmp(Window *win)
 static struct utmpx *getutslot(slot_t slot)
 {
 	struct utmpx u = { 0 };
-	memcpy(u.ut_line, (char *)slot, ARRAY_SIZE(u.ut_line));
+	strncpy(u.ut_line, (char *)slot, ARRAY_SIZE(u.ut_line));
 	setutxent();
 	return getutxline(&u);
 }
@@ -384,10 +384,10 @@ static void makeuser(struct utmpx *u, char *line, char *user, pid_t pid)
 {
 	time_t now;
 	u->ut_type = USER_PROCESS;
-	memcpy(u->ut_user, user, ARRAY_SIZE(u->ut_user));
+	strncpy(u->ut_user, user, ARRAY_SIZE(u->ut_user));
 	/* Now the tricky part... guess ut_id */
-	memcpy(u->ut_id, line + 3, ARRAY_SIZE(u->ut_id));
-	memcpy(u->ut_line, line, ARRAY_SIZE(u->ut_line));
+	strncpy(u->ut_id, strlen(line) > 3 ? line + 3 : line, ARRAY_SIZE(u->ut_id));
+	strncpy(u->ut_line, line, ARRAY_SIZE(u->ut_line));
 	u->ut_pid = pid;
 	/* must use temp variable because of NetBSD/sparc64, where
 	 * ut_xtime is long(64) but time_t is int(32) */
