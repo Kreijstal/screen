@@ -166,6 +166,8 @@ struct Display {
 	int	d_seql;			/* number of parsed chars */
 	unsigned char *d_seqh;		/* last hit */
 	Event d_mapev;		/* timeout event */
+	Event d_inputwaitev;	/* gives up waiting for room in the window */
+	bool	d_inputwaited;		/* gave up: read the window's input anyway */
 	int	d_dontmap;		/* do not map next */
 	int	d_mapdefault;		/* do map next to default */
 	union	tcu d_tcs[T_N];		/* terminal capabilities */
@@ -299,6 +301,8 @@ struct Display {
 #define D_writeev	DISPLAY(d_writeev)
 #define D_blockedev	DISPLAY(d_blockedev)
 #define D_mapev		DISPLAY(d_mapev)
+#define D_inputwaitev	DISPLAY(d_inputwaitev)
+#define D_inputwaited	DISPLAY(d_inputwaited)
 #define D_blocked	DISPLAY(d_blocked)
 #define D_blocked_fuzz	DISPLAY(d_blocked_fuzz)
 #define D_idleev	DISPLAY(d_idleev)

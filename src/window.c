@@ -837,6 +837,12 @@ void FreeWindow(Window *window)
 #endif
 	CloseDevice(window);
 	free(window->w_string);
+	/* a display waiting for room in this window's input */
+	for (Display *d = displays; d; d = d->d_next)
+		if (d->d_readev.condneg == &window->w_inlen) {
+			d->d_readev.condpos = d->d_readev.condneg = NULL;
+			evdeq(&d->d_inputwaitev);
+		}
 
 	if (window == console_window) {
 		TtyGrabConsole(-1, false, "free");

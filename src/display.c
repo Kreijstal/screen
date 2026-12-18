@@ -69,6 +69,10 @@ static void disp_status_fn(Event *, void *);
 static void disp_hstatus_fn(Event *, void *);
 static void disp_blocked_fn(Event *, void *);
 static void disp_map_fn(Event *, void *);
+static void disp_inputwait_fn(Event *, void *);
+
+/* D_readev waits with this while the window has no room for input */
+static int inputbufsize = IOSIZE;
 static void disp_idle_fn(Event *, void *);
 static void disp_blanker_fn(Event *, void *);
 static void disp_mousetimeout_fn(Event *, void *);
@@ -208,6 +212,9 @@ Display *MakeDisplay(char *uname, char *utty, char *term, int fd, pid_t pid, str
 	D_mapev.type = EV_TIMEOUT;
 	D_mapev.data = (char *)display;
 	D_mapev.handler = disp_map_fn;
+	D_inputwaitev.type = EV_TIMEOUT;
+	D_inputwaitev.data = (char *)display;
+	D_inputwaitev.handler = disp_inputwait_fn;
 	D_idleev.type = EV_TIMEOUT;
 	D_idleev.data = (char *)display;
 	D_idleev.handler = disp_idle_fn;
@@ -266,6 +273,7 @@ void FreeDisplay(void)
 	evdeq(&D_writeev);
 	evdeq(&D_blockedev);
 	evdeq(&D_mapev);
+	evdeq(&D_inputwaitev);
 	if (D_kmaps) {
 		free(D_kmaps);
 		D_kmaps = NULL;
@@ -2554,6 +2562,10 @@ static void disp_readev_fn(Event *event, void *data)
 		}
 
 	display = (Display *)data;
+	if (D_readev.condpos == &inputbufsize) {	/* the window has room again */
+		D_readev.condpos = D_readev.condneg = NULL;
+		evdeq(&D_inputwaitev);
+	}
 	if (D_fore == NULL)
 		size = IOSIZE;
 	else {
@@ -2565,8 +2577,21 @@ static void disp_readev_fn(Event *event, void *data)
 
 	if (size > IOSIZE)
 		size = IOSIZE;
-	if (size <= 0)
+	if (size <= 0) {
+		/* The window takes its input slower than it comes (a long paste,
+		 * a clipboard read of kitty's OSC 5522): wait for room instead of
+		 * reading a byte that would be lost. If no room is made within a
+		 * second, read on, so that command keys work. */
+		if (D_fore && !W_UWP(D_fore) && !D_blocked && !D_inputwaited) {
+			D_readev.condpos = &inputbufsize;
+			D_readev.condneg = &D_fore->w_inlen;
+			SetTimeout(&D_inputwaitev, 1000);
+			evenq(&D_inputwaitev);
+			return;
+		}
 		size = 1;	/* Always allow one char for command keys */
+	} else
+		D_inputwaited = false;
 
 	size = read(D_userfd, buf, size);
 	if (size < 0) {
@@ -2898,6 +2923,17 @@ static void disp_blocked_fn(Event *event, void *data)
 			if (p->w_readev.condneg == &D_obuflenmax) {
 				p->w_readev.condpos = p->w_readev.condneg = NULL;
 			}
+	}
+}
+
+static void disp_inputwait_fn(Event *event, void *data)
+{
+	(void)event; /* unused */
+
+	display = (Display *)data;
+	if (D_readev.condpos == &inputbufsize) {
+		D_readev.condpos = D_readev.condneg = NULL;
+		D_inputwaited = true;
 	}
 }
 
