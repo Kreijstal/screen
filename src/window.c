@@ -1158,6 +1158,15 @@ static int ForkWindow(Window *win, char **args, char *ttyn)
 			SetTTY(newfd, modep);
 			glwz.ws_col = w;
 			glwz.ws_row = h;
+			SetPtyPixels(&glwz);
+			/* The cell size may have come since the fork: screen has set it */
+			if (!glwz.ws_xpixel) {
+				struct winsize now;
+				if (ioctl(newfd, TIOCGWINSZ, (char *)&now) == 0) {
+					glwz.ws_xpixel = now.ws_xpixel;
+					glwz.ws_ypixel = now.ws_ypixel;
+				}
+			}
 			(void)ioctl(newfd, TIOCSWINSZ, (char *)&glwz);
 			/* Always turn off nonblocking mode */
 			(void)fcntl(newfd, F_SETFL, 0);

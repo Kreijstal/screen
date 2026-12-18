@@ -30,6 +30,8 @@
 #ifndef SCREEN_DISPLAY_H
 #define SCREEN_DISPLAY_H
 
+#include <sys/ioctl.h>
+
 #include "layout.h"
 #include "canvas.h"
 #include "viewport.h"
@@ -124,6 +126,9 @@ struct Display {
 					   does not */
 	int   d_bracketed;		/* bracketed paste mode */
 	bool  d_pasteevents;		/* paste events mode (kitty's ?5522) */
+	int   d_cellwidth;		/* cell size in pixels, 0 when not known */
+	int   d_cellheight;
+	bool  d_cellquery;		/* asked the terminal for the cell size */
 	int   d_cursorstyle;		/* cursor style */
 	int   d_xtermosc[8];		/* osc used */
 	struct mchar d_lpchar;		/* missing char */
@@ -198,6 +203,9 @@ struct Display {
 #define D_username	(DISPLAY(d_user) ? DISPLAY(d_user)->u_name : 0)
 #define D_bracketed	DISPLAY(d_bracketed)
 #define D_pasteevents	DISPLAY(d_pasteevents)
+#define D_cellwidth	DISPLAY(d_cellwidth)
+#define D_cellheight	DISPLAY(d_cellheight)
+#define D_cellquery	DISPLAY(d_cellquery)
 #define D_cursorstyle	DISPLAY(d_cursorstyle)
 #define D_canvas	DISPLAY(d_canvas)
 #define D_cvlist	DISPLAY(d_cvlist)
@@ -366,6 +374,8 @@ void  MouseMode (int);
 void  ExtMouseMode (int);
 void  BracketedPasteMode (bool);
 void  PasteEventsMode (bool);
+void  GetCellSize (struct winsize *);
+void  SetPtyPixels (struct winsize *);
 void  CursorStyle (int);
 void  SetRendition (struct mchar *);
 void  SetRenditionMline (struct mline *, int);
@@ -392,6 +402,7 @@ void  ClearScrollbackBuffer (void);
 extern bool defautonuke;
 
 extern int captionalways;
+extern int cellwidth, cellheight;
 extern int captiontop;
 extern int defmousetrack;
 extern int defnonblock;

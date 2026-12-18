@@ -89,6 +89,7 @@ void CheckScreenSize(int change_flag)
 			wi = D_CO;
 		if (he == 0)
 			he = D_LI;
+		GetCellSize(&glwz);
 	}
 
 	if (D_width == wi && D_height == he) {
@@ -716,6 +717,7 @@ int ChangeWindowSize(Window *p, int wi, int he, int hi)
 	    && p->w_width != 0 && p->w_height != 0 && p->w_ptyfd >= 0 && p->w_pid) {
 		glwz.ws_col = wi;
 		glwz.ws_row = he;
+		SetPtyPixels(&glwz);
 		ioctl(p->w_ptyfd, TIOCSWINSZ, (char *)&glwz);
 	}
 

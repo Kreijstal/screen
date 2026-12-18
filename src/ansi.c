@@ -140,6 +140,7 @@ static void FillWithEs(Window *);
 static void FindAKA(Window *);
 static void Report(Window *, char *, int, int);
 static void RequestPasteEventsMode(Window *);
+static void ShowSixel(Window *);
 static void ScrollRegion(Window *win, int);
 static void WAddLineToHist(Window *, struct mline *);
 static void WLogString(Window *, char *, size_t);
@@ -1234,17 +1235,18 @@ static void StringStart(Window *win, enum string_t type)
 	win->w_state = ASTR;
 }
 
-/* The clipboard OSCs (52 and kitty's 5522) carry whole clipboards, which
- * are passed on to the terminal: their buffer grows up to MAXCLIPSTR. */
+/* The clipboard OSCs (52 and kitty's 5522) carry whole clipboards, and a
+ * DCS a sixel image, which are passed on to the terminal: their buffer
+ * grows up to MAXCLIPSTR. */
 static bool StringGrow(Window *win)
 {
 	size_t used = win->w_stringp - win->w_string, size;
 	char *s;
 
-	if (win->w_StringType != OSC || win->w_stringsize >= MAXCLIPSTR)
+	if ((win->w_StringType != OSC && win->w_StringType != DCS) || win->w_stringsize >= MAXCLIPSTR)
 		return false;
 	*win->w_stringp = '\0';
-	if (strncmp(win->w_string, "52;", 3) && strncmp(win->w_string, "5522;", 5))
+	if (win->w_StringType == OSC && strncmp(win->w_string, "52;", 3) && strncmp(win->w_string, "5522;", 5))
 		return false;
 	size = win->w_stringsize * 2 > MAXCLIPSTR ? MAXCLIPSTR : win->w_stringsize * 2;
 	if ((s = realloc(win->w_string, size)) == NULL)
@@ -1279,6 +1281,83 @@ static void RequestPasteEventsMode(Window *win)
 	display = olddisplay;
 	if (!display)
 		Report(win, "\033[?%d;%d$y", 5522, win->w_pasteevents ? 1 : 2);
+}
+
+/* DCS P1;P2;P3 q: a sixel image */
+static bool IsSixel(char *s)
+{
+	while ((*s >= '0' && *s <= '9') || *s == ';')
+		s++;
+	return *s == 'q';
+}
+
+/* Its height in pixels: from the raster attributes, " Pan;Pad;Ph;Pv, or
+ * else from the bands of 6 pixels, separated by - */
+static int SixelHeight(char *s)
+{
+	int pan, pad, ph, pv, bands = 1;
+
+	s = strchr(s, 'q') + 1;
+	if (sscanf(s, "\"%d;%d;%d;%d", &pan, &pad, &ph, &pv) == 4 && pv > 0)
+		return pv;
+	for (; *s; s++)
+		if (*s == '-')
+			bands++;
+	return bands * 6;
+}
+
+/* A sixel image goes on to the terminals showing the window, drawn at the
+ * cursor and kept to the canvas with scrolling and left and right margins.
+ * The lines it covers are made first, as the terminal would, scrolling
+ * what is above in the window as on the terminal; what screen shows there
+ * stays blank (it does not keep the image: a redraw clears it). */
+static void ShowSixel(Window *win)
+{
+	Display *olddisplay = display;
+	Canvas *cv;
+	int rows = 0, top;
+	bool paused = win->w_layer.l_pause.d;
+	char buf[64];
+
+	for (cv = win->w_layer.l_cvlist; cv; cv = cv->c_lnext)
+		if (cv->c_display->d_cellheight) {
+			rows = (SixelHeight(win->w_string) + cv->c_display->d_cellheight - 1) / cv->c_display->d_cellheight;
+			break;
+		}
+	for (int i = 1; i < rows; i++)
+		LineFeed(win, 0);
+	top = rows > 1 ? win->w_y - (rows - 1) : win->w_y;
+	if (top < win->w_top)
+		top = win->w_top;
+	/* What split canvases have pending is drawn now, not over the image */
+	if (paused)
+		LayPause(&win->w_layer, false);
+
+	for (cv = win->w_layer.l_cvlist; cv; cv = cv->c_lnext) {
+		bool margins;
+
+		display = cv->c_display;
+		if (D_blocked)
+			continue;
+		margins = cv->c_xs > 0 || cv->c_xe < D_width - 1;
+		SetRendition(&mchar_null);
+		ChangeScrollRegion(cv->c_ys, cv->c_ye);
+		if (margins) {
+			snprintf(buf, sizeof(buf), "\033[?69h\033[%d;%ds", cv->c_xs + 1, cv->c_xe + 1);
+			AddStr(buf);
+		}
+		GotoPos(cv->c_xoff + win->w_x, cv->c_yoff + top);
+		AddStr("\033P");
+		AddStrRaw(win->w_string);
+		AddStr("\033\\");
+		if (margins)
+			AddStr("\033[?69l");
+		D_x = D_y = -1;	/* wherever the image left it */
+		GotoPos(cv->c_xoff + win->w_x, cv->c_yoff + win->w_y);
+	}
+	display = olddisplay;
+	if (paused)
+		LayPause(&win->w_layer, true);
 }
 
 /* An OSC as it came, on to the terminals showing the window */
@@ -1425,7 +1504,10 @@ static int StringEnd(Window *win)
 		}
 		return -1;
 	case DCS:
-		LAY_DISPLAYS(&win->w_layer, AddStr(win->w_string));
+		if (IsSixel(win->w_string))
+			ShowSixel(win);
+		else
+			LAY_DISPLAYS(&win->w_layer, AddStr(win->w_string));
 		break;
 	case AKA:
 		if (win->w_title == win->w_akabuf && !*win->w_string)

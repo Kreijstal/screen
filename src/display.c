@@ -73,6 +73,13 @@ static void disp_inputwait_fn(Event *, void *);
 
 /* D_readev waits with this while the window has no room for input */
 static int inputbufsize = IOSIZE;
+
+/* The cell size in pixels of the terminal last attached, 0 when not known:
+ * the windows' ptys have their size in pixels from it */
+int cellwidth, cellheight;
+
+static size_t CellSizeReply(unsigned char *, size_t);
+static void SetCellSize(int, int);
 static void disp_idle_fn(Event *, void *);
 static void disp_blanker_fn(Event *, void *);
 static void disp_mousetimeout_fn(Event *, void *);
@@ -659,6 +666,89 @@ void PasteEventsMode(bool mode)
 		AddStr(mode ? "\033[?5522h" : "\033[?5522l");
 		D_pasteevents = mode;
 	}
+}
+
+/* The cell size in pixels, which sixel images are laid out by: from the
+ * tty's size in pixels (ws, as TIOCGWINSZ gave it) or else asked of the
+ * terminal with XTWINOPS 16 */
+void GetCellSize(struct winsize *ws)
+{
+	struct termios t;
+
+	if (!display)
+		return;
+	if (ws->ws_xpixel && ws->ws_ypixel && ws->ws_col && ws->ws_row) {
+		SetCellSize(ws->ws_xpixel / ws->ws_col, ws->ws_ypixel / ws->ws_row);
+		return;
+	}
+	/* Not before the tty is raw (when screen starts), or the answer is
+	 * echoed; asked once until it is answered */
+	if (tcgetattr(D_userfd, &t) == 0 && (t.c_lflag & (ECHO | ICANON)))
+		return;
+	if (D_CXT && !D_cellquery) {
+		AddStr("\033[16t");
+		D_cellquery = true;
+	}
+}
+
+/* Replies to XTWINOPS 16, CSI 6 ; height ; width t, taken out of the
+ * input: the size of what is left */
+static size_t CellSizeReply(unsigned char *buf, size_t size)
+{
+	unsigned char *p = buf, *end = buf + size;
+	int h, w;
+
+	while (p + 6 <= end) {
+		unsigned char *q = p + 4;
+
+		if (p[0] != '\033' || p[1] != '[' || p[2] != '6' || p[3] != ';') {
+			p++;
+			continue;
+		}
+		for (h = 0; q < end && *q >= '0' && *q <= '9'; q++)
+			h = h * 10 + *q - '0';
+		if (q >= end || *q++ != ';') {
+			p++;
+			continue;
+		}
+		for (w = 0; q < end && *q >= '0' && *q <= '9'; q++)
+			w = w * 10 + *q - '0';
+		if (q >= end || *q++ != 't') {
+			p++;
+			continue;
+		}
+		D_cellquery = false;
+		if (h > 0 && w > 0)
+			SetCellSize(w, h);
+		memmove(p, q, end - q);
+		end -= q - p;
+	}
+	return end - buf;
+}
+
+static void SetCellSize(int w, int h)
+{
+	D_cellwidth = w;
+	D_cellheight = h;
+	if (cellwidth == w && cellheight == h)
+		return;
+	cellwidth = w;
+	cellheight = h;
+	/* programs in the windows can size images by it */
+	for (Window *p = mru_window; p; p = p->w_prev_mru) {
+		struct winsize ws = { .ws_col = p->w_width, .ws_row = p->w_height };
+		if (p->w_type != W_TYPE_PTY || p->w_ptyfd < 0 || !p->w_width || !p->w_height)
+			continue;
+		SetPtyPixels(&ws);
+		(void)ioctl(p->w_ptyfd, TIOCSWINSZ, (char *)&ws);
+	}
+}
+
+/* A window's size in pixels, from its size in cells */
+void SetPtyPixels(struct winsize *ws)
+{
+	ws->ws_xpixel = ws->ws_col * cellwidth;
+	ws->ws_ypixel = ws->ws_row * cellheight;
 }
 
 void BracketedPasteMode(bool mode)
@@ -2609,6 +2699,8 @@ static void disp_readev_fn(Event *event, void *data)
 		sleep(1);
 		return;
 	}
+	if (D_cellquery && (size = CellSizeReply(buf, size)) == 0)
+		return;
 	if (D_blocked == 4) {
 		D_blocked = 0;
 		KillBlanker();

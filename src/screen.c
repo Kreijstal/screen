@@ -185,6 +185,7 @@ int       af;
 #include "misc.h"
 #include "nethack.h"
 #include "process.h"
+#include "resize.h"
 #include "socket.h"
 #include "termcap.h"
 #include "tty.h"
@@ -1110,6 +1111,7 @@ int main(int argc, char **argv)
 		SetTTY(D_userfd, &D_NewMode);
 		if (fcntl(D_userfd, F_SETFL, FNBLOCK))
 			Msg(errno, "Warning: NBLOCK fcntl failed");
+		CheckScreenSize(0);	/* the cell size can be asked now */
 	} else
 		brktty(-1);	/* just try */
 	xsignal(SIGCHLD, SigChld);
