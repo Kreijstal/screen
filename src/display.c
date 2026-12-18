@@ -137,6 +137,7 @@ void DefRestore(void)
 	LMouseMode(flayer, 0);
 	LExtMouseMode(flayer, 0);
 	LBracketedPasteMode(flayer, false);
+	LPasteEventsMode(flayer, false);
 	LCursorStyle(flayer, 0);
 	LSetRendition(flayer, &mchar_null);
 	LSetFlow(flayer, nwin_default.flowflag & FLOW_ON);
@@ -357,6 +358,7 @@ void FinitTerm(void)
 		MouseMode(0);
 		ExtMouseMode(0);
 		BracketedPasteMode(false);
+		PasteEventsMode(false);
 		CursorStyle(0);
 		SetRendition(&mchar_null);
 		SetFlow(FLOW_ON);
@@ -523,7 +525,7 @@ void AddCStr2(char *s, int c)
 	}
 }
 
-static void AddStrRaw(char *str)
+void AddStrRaw(char *str)
 {
 	while (*str)
 		AddChar((unsigned char)*str++);
@@ -637,6 +639,19 @@ void ExtMouseMode(int mode)
 	}
 }
 
+
+void PasteEventsMode(bool mode)
+{
+	if (!display)
+		return;
+
+	if (D_pasteevents != mode) {
+		if (!D_CXT)
+			return;
+		AddStr(mode ? "\033[?5522h" : "\033[?5522l");
+		D_pasteevents = mode;
+	}
+}
 
 void BracketedPasteMode(bool mode)
 {
@@ -966,6 +981,7 @@ void Redisplay(int cur_only)
 	MouseMode(0);
 	ExtMouseMode(0);
 	BracketedPasteMode(false);
+	PasteEventsMode(false);
 	CursorStyle(0);
 	SetRendition(&mchar_null);
 	SetFlow(FLOW_ON);
@@ -2367,6 +2383,7 @@ void NukePending(void)
 	int oldmouse = D_mouse;
 	int extoldmouse = D_extmouse;
 	bool oldbracketed = D_bracketed;
+	bool oldpasteevents = D_pasteevents;
 	int oldcursorstyle = D_cursorstyle;
 
 	oldrend = D_rend;
@@ -2413,6 +2430,7 @@ void NukePending(void)
 	MouseMode(oldmouse);
 	ExtMouseMode(extoldmouse);
 	BracketedPasteMode(oldbracketed);
+	PasteEventsMode(oldpasteevents);
 	CursorStyle(oldcursorstyle);
 	if (D_CWS) {
 		AddCStr(tgoto(D_CWS, D_width, D_height));

@@ -355,6 +355,7 @@ static void WinRestore(void)
 		MouseMode(fore->w_mouse);
 		ExtMouseMode(fore->w_extmouse);
 		BracketedPasteMode(fore->w_bracketed);
+		PasteEventsMode(fore->w_pasteevents);
 		CursorStyle(fore->w_cursorstyle);
 	}
 }
@@ -510,7 +511,8 @@ int MakeWindow(struct NewWindow *newwin)
 	if (type == W_TYPE_GROUP)
 		f = -1;
 
-	if ((p = calloc(1, sizeof(Window))) == NULL) {
+	if ((p = calloc(1, sizeof(Window))) == NULL || (p->w_string = malloc(MAXSTR)) == NULL) {
+		free(p);
 		if (type == W_TYPE_PTY)
 			ClosePTY(f);
 		else
@@ -518,6 +520,7 @@ int MakeWindow(struct NewWindow *newwin)
 		Msg(0, "%s", strnomem);
 		return -1;
 	}
+	p->w_stringsize = MAXSTR;
 #ifdef ENABLE_UTMP
 	if (type != W_TYPE_PTY)
 		nwin.lflag = 0;
@@ -833,6 +836,7 @@ void FreeWindow(Window *window)
 	RemoveUtmp(window);
 #endif
 	CloseDevice(window);
+	free(window->w_string);
 
 	if (window == console_window) {
 		TtyGrabConsole(-1, false, "free");
@@ -1974,6 +1978,7 @@ void ResetWindow(Window *win)
 	win->w_revvid = 0;
 	win->w_mouse = 0;
 	win->w_bracketed = false;
+	win->w_pasteevents = false;
 	win->w_cursorstyle = 0;
 	win->w_curinv = 0;
 	win->w_curvvis = 0;

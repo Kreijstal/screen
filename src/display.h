@@ -123,6 +123,7 @@ struct Display {
 	int	d_mousetrack;		/* set when user wants to use mouse even when the window
 					   does not */
 	int   d_bracketed;		/* bracketed paste mode */
+	bool  d_pasteevents;		/* paste events mode (kitty's ?5522) */
 	int   d_cursorstyle;		/* cursor style */
 	int   d_xtermosc[8];		/* osc used */
 	struct mchar d_lpchar;		/* missing char */
@@ -194,6 +195,7 @@ struct Display {
 #define D_user		DISPLAY(d_user)
 #define D_username	(DISPLAY(d_user) ? DISPLAY(d_user)->u_name : 0)
 #define D_bracketed	DISPLAY(d_bracketed)
+#define D_pasteevents	DISPLAY(d_pasteevents)
 #define D_cursorstyle	DISPLAY(d_cursorstyle)
 #define D_canvas	DISPLAY(d_canvas)
 #define D_cvlist	DISPLAY(d_cvlist)
@@ -359,6 +361,7 @@ void  CursorVisibility (int);
 void  MouseMode (int);
 void  ExtMouseMode (int);
 void  BracketedPasteMode (bool);
+void  PasteEventsMode (bool);
 void  CursorStyle (int);
 void  SetRendition (struct mchar *);
 void  SetRenditionMline (struct mline *, int);
@@ -366,6 +369,7 @@ void  MakeStatus (char *);
 void  RemoveStatus (void);
 int   ResizeDisplay (int, int);
 void  AddStr (char *);
+void  AddStrRaw (char *);
 void  AddStrn (char *, int);
 void  Flush (int);
 void  freetty (void);

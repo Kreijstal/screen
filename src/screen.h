@@ -42,6 +42,7 @@
 #define Ctrl(c) ((c)&037)
 
 #define MAXSTR		768
+#define MAXCLIPSTR	(64 * 1024 * 1024)	/* the least kitty's OSC 5522 asks for */
 #define MAXARGS 	64
 #define MSGWAIT 	5
 #define MSGMINWAIT 	1

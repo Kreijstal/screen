@@ -211,7 +211,8 @@ struct Window {
 	bool     w_c1;			/* enable C1 flag */
 	int	 w_decodestate;		/* state of our input decoder */
 	int	 w_mbcs;		/* saved char for multibytes charset */
-	char	 w_string[MAXSTR];
+	char	*w_string;		/* MAXSTR long, more for a clipboard OSC */
+	size_t	 w_stringsize;
 	char	*w_stringp;
 	char	*w_tabs;		/* line with tabs */
 	int	 w_bell;		/* bell status of this window */
@@ -227,6 +228,7 @@ struct Window {
 	int	 w_mouse;		/* mouse mode 0,9,1000 */
 	int	 w_extmouse;		/* extended mouse mode 0,1006 */
 	bool	 w_bracketed;		/* bracketed paste mode */
+	bool	 w_pasteevents;		/* paste events mode (kitty's ?5522) */
 	int	 w_cursorstyle;		/* cursor style */
 
 	int	 w_slowpaste;		/* do careful writes to the window */

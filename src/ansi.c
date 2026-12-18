@@ -139,6 +139,7 @@ static void RestorePosRendition(Window *);
 static void FillWithEs(Window *);
 static void FindAKA(Window *);
 static void Report(Window *, char *, int, int);
+static void RequestPasteEventsMode(Window *);
 static void ScrollRegion(Window *win, int);
 static void WAddLineToHist(Window *, struct mline *);
 static void WLogString(Window *, char *, size_t);
@@ -432,7 +433,9 @@ void WriteString(Window *win, char *buf, size_t len)
 						DoCSI(win, c, win->w_intermediate);
 						if (win->w_state != PRIN)
 							win->w_state = LIT;
-					} else if ((c >= ' ' && c <= '/') || (c >= '<' && c <= '?'))
+					} else if (win->w_intermediate == '?' && c == '$')
+						win->w_intermediate = '?' << 8 | '$';	/* DECRQM */
+					else if ((c >= ' ' && c <= '/') || (c >= '<' && c <= '?'))
 						win->w_intermediate = win->w_intermediate ? -1 : c;
 					else {
 						win->w_state = LIT;
@@ -1193,8 +1196,16 @@ static void DoCSI(Window *win, int c, int intermediate)
 				win->w_bracketed = i ? true : false;
 				LBracketedPasteMode(&win->w_layer, win->w_bracketed);
 				break;
+			case 5522:	/* paste events mode: a paste is sent as OSC 5522 */
+				win->w_pasteevents = i ? true : false;
+				LPasteEventsMode(&win->w_layer, win->w_pasteevents);
+				break;
 			}
 		}
+		break;
+	case '?' << 8 | '$':
+		if (c == 'p' && a1 == 5522)
+			RequestPasteEventsMode(win);
 		break;
 	case '>':
 		switch (c) {
@@ -1209,19 +1220,84 @@ static void DoCSI(Window *win, int c, int intermediate)
 
 static void StringStart(Window *win, enum string_t type)
 {
+	/* a clipboard OSC may have grown the buffer: back to its usual size */
+	if (win->w_stringsize > MAXSTR) {
+		char *s = realloc(win->w_string, MAXSTR);
+		if (s) {
+			win->w_string = s;
+			win->w_stringsize = MAXSTR;
+		}
+	}
 	win->w_StringType = type;
 	win->w_stringp = win->w_string;
 	win->w_inOSC = type == OSC;
 	win->w_state = ASTR;
 }
 
+/* The clipboard OSCs (52 and kitty's 5522) carry whole clipboards, which
+ * are passed on to the terminal: their buffer grows up to MAXCLIPSTR. */
+static bool StringGrow(Window *win)
+{
+	size_t used = win->w_stringp - win->w_string, size;
+	char *s;
+
+	if (win->w_StringType != OSC || win->w_stringsize >= MAXCLIPSTR)
+		return false;
+	*win->w_stringp = '\0';
+	if (strncmp(win->w_string, "52;", 3) && strncmp(win->w_string, "5522;", 5))
+		return false;
+	size = win->w_stringsize * 2 > MAXCLIPSTR ? MAXCLIPSTR : win->w_stringsize * 2;
+	if ((s = realloc(win->w_string, size)) == NULL)
+		return false;
+	win->w_string = s;
+	win->w_stringp = s + used;
+	win->w_stringsize = size;
+	return true;
+}
+
 static void StringChar(Window *win, int c)
 {
-	if (win->w_stringp >= win->w_string + MAXSTR - 1) {
+	if (win->w_stringp >= win->w_string + win->w_stringsize - 1 && !StringGrow(win)) {
 		win->w_inOSC = false;
 		win->w_state = LIT;
 	} else
 		*(win->w_stringp)++ = c;
+}
+
+/* DECRQM for ?5522: the terminal in front answers whether it has the mode
+ * (screen sets it there for the window); with the window in no terminal's
+ * front, screen does */
+static void RequestPasteEventsMode(Window *win)
+{
+	Display *olddisplay = display;
+
+	for (display = displays; display; display = display->d_next)
+		if (D_fore == win && !D_blocked && D_CXT)
+			break;
+	if (display)
+		AddStr("\033[?5522$p");
+	display = olddisplay;
+	if (!display)
+		Report(win, "\033[?%d;%d$y", 5522, win->w_pasteevents ? 1 : 2);
+}
+
+/* An OSC as it came, on to the terminals showing the window */
+static void ForwardOSC(Window *win, char *t)
+{
+	Display *olddisplay = display;
+
+	for (display = displays; display; display = display->d_next) {
+		Canvas *cv;
+		for (cv = D_cvlist; cv; cv = cv->c_next)
+			if (cv->c_layer->l_bottom == &win->w_layer)
+				break;
+		if (cv == NULL || D_blocked)
+			continue;
+		AddStr("\033]");
+		AddStrRaw(win->w_string);
+		AddStr(t);
+	}
+	display = olddisplay;
 }
 
 /*
@@ -1255,7 +1331,7 @@ static int StringEnd(Window *win)
 			struct acluser *windowuser;
 
 			windowuser = *FindUserPtr(":window:");
-			if (windowuser && Parse(p, ARRAY_SIZE(win->w_string) - (p - win->w_string), args, argl)) {
+			if (windowuser && Parse(p, win->w_stringsize - (p - win->w_string), args, argl)) {
 				for (display = displays; display; display = display->d_next)
 					if (D_forecv->c_layer->l_bottom == &win->w_layer)
 						break;	/* found it */
@@ -1273,7 +1349,13 @@ static int StringEnd(Window *win)
 			}
 			break;
 		}
-		if (typ == 0 || typ == 1 || typ == 2 || typ == 10 || typ == 11 || typ == 12 || typ == 20 || typ == 39 || typ == 49 || typ == 52) {
+		if (typ == 52 || typ == 5522) {
+			/* Clipboard: passed on each time, never replayed (a window
+			 * switch would copy again) */
+			ForwardOSC(win, t);
+			break;
+		}
+		if (typ == 0 || typ == 1 || typ == 2 || typ == 10 || typ == 11 || typ == 12 || typ == 20 || typ == 39 || typ == 49) {
 			int typ2;
 			// typ2 is the position of code in osc parallel arrays  w_xtermosc and and d_xtermosc
 			switch(typ) {
@@ -1293,8 +1375,6 @@ static int StringEnd(Window *win)
 					typ2 = 5; break;
 				case 49:
 					typ2 = 6; break;
-				case 52:
-					typ2 = 7; break;
 			}
 
 			if (strcmp(win->w_xtermosc[typ2], p)) {

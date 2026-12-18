@@ -686,6 +686,18 @@ void LExtMouseMode(Layer *l, int on)
 	}
 }
 
+void LPasteEventsMode(Layer *l, bool on)
+{
+	for (Canvas *cv = l->l_cvlist; cv; cv = cv->c_lnext) {
+		display = cv->c_display;
+		if (D_blocked)
+			continue;
+		if (cv != D_forecv)
+			continue;
+		PasteEventsMode(on);
+	}
+}
+
 void LBracketedPasteMode(Layer *l, bool on)
 {
 	for (Canvas *cv = l->l_cvlist; cv; cv = cv->c_lnext) {

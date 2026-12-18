@@ -183,6 +183,7 @@ void  LCursorkeysMode (Layer *, int);
 void  LMouseMode (Layer *, int);
 void  LExtMouseMode (Layer *, int);
 void  LBracketedPasteMode (Layer *, bool);
+void  LPasteEventsMode (Layer *, bool);
 void  LCursorStyle (Layer *, int);
 void  LMsg (int, const char *, ...) __attribute__((format(printf, 2, 3)));
 void  KillLayerChain (Layer *);
