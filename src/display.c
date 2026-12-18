@@ -523,6 +523,22 @@ void AddCStr2(char *s, int c)
 	}
 }
 
+static void AddStrRaw(char *str)
+{
+	while (*str)
+		AddChar((unsigned char)*str++);
+}
+
+static void AddStrRawn(char *str, int n)
+{
+	char c;
+
+	while ((c = *str++) && n-- > 0)
+		AddChar((unsigned char)c);
+	while (n-- > 0)
+		AddChar(' ');
+}
+
 /* Insert mode is a toggle on some terminals, so we need this hack:
  */
 void InsertMode(bool on)
@@ -1648,9 +1664,9 @@ void ShowHStatus(char *str)
 		AddCStr2(D_TS, 0);
 		max = D_WS > 0 ? D_WS : (D_width - !D_CLP);
 		if ((int)strlen(str) > max)
-			AddStrn(str, max);
+			AddStrRawn(str, max);
 		else
-			AddStr(str);
+			AddStrRaw(str);
 		AddCStr(D_FS);
 		D_hstatus = true;
 	} else if (D_has_hstatus == HSTATUS_LASTLINE) {
@@ -2170,7 +2186,7 @@ void SetXtermOSC(int i, char *s, char *t)
 	D_xtermosc[i] = 1;
 	AddStr("\033]");
 	AddStr(oscs[i][0]);
-	AddStr(s);
+	AddStrRaw(s);
 	AddStr(t);
 }
 

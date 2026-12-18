@@ -157,6 +157,7 @@ void ResetAnsiState(Window *win)
 {
 	win->w_state = LIT;
 	win->w_StringType = NONE;
+	win->w_inOSC = false;
 }
 
 /* adds max 22 bytes */
@@ -240,7 +241,7 @@ void WriteString(Window *win, char *buf, size_t len)
 			if (!win->w_mbcs)
 				win->w_rend.font = win->w_FontL;	/* Default: GL */
 
-			if (win->w_encoding == UTF8) {
+			if (win->w_encoding == UTF8 && !win->w_inOSC) {
 				c = FromUtf8(c, &win->w_decodestate);
 				if (c == -1)
 					continue;
@@ -315,7 +316,7 @@ void WriteString(Window *win, char *buf, size_t len)
 				/* special xterm hack: accept SetStatus sequence. Yucc! */
 				/* allow ^E for title escapes */
 				if (!(win->w_StringType == OSC && c < ' ' && c != '\005'))
-					if (!win->w_c1 || c != ('\\' ^ 0xc0)) {
+					if (!win->w_c1 || c != ('\\' ^ 0xc0) || win->w_inOSC) {
 						StringChar(win, c);
 						break;
 					}
@@ -1210,14 +1211,16 @@ static void StringStart(Window *win, enum string_t type)
 {
 	win->w_StringType = type;
 	win->w_stringp = win->w_string;
+	win->w_inOSC = type == OSC;
 	win->w_state = ASTR;
 }
 
 static void StringChar(Window *win, int c)
 {
-	if (win->w_stringp >= win->w_string + MAXSTR - 1)
+	if (win->w_stringp >= win->w_string + MAXSTR - 1) {
+		win->w_inOSC = false;
 		win->w_state = LIT;
-	else
+	} else
 		*(win->w_stringp)++ = c;
 }
 
@@ -1236,6 +1239,7 @@ static int StringEnd(Window *win)
 	 * then it's been ST otherwise it's BEL. */
 	t = win->w_state == STRESC ? "\033\\" : "\a";
 
+	win->w_inOSC = false;
 	win->w_state = LIT;
 	*win->w_stringp = '\0';
 	switch (win->w_StringType) {
